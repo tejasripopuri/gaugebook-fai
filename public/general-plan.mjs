@@ -216,6 +216,40 @@ export function startOfText(line,width,height,used,furniture,texts=[]){
 }
 // boxed (optional): bbox => true when the text is drawn inside a box (a basic dimension).
 // furniture (optional): the sheet's frame and title/revision blocks (see sheetFurniture).
+// ---- numbering order ------------------------------------------------------------------------
+// Balloons are numbered view by view: the view nearest the middle of the sheet first, then the others
+// in turn counterclockwise around it; within a view, counterclockwise around its centre starting at
+// 12 o'clock (top, then left, bottom, right). xy are fractions of the sheet; sheetAspect = width/height.
+export function orderBalloons(rows,areas,sheetAspect=1){
+  if(!areas?.length||rows.length<2)return rows;
+  const centre=([l,t,r,b])=>[(l+r)/2,(t+b)/2];
+  const gap=(a,[x,y])=>Math.hypot(Math.max(a[0]-x,0,x-a[2])*sheetAspect,Math.max(a[1]-y,0,y-a[3]));
+  // counterclockwise on the sheet (y grows downwards), 0 at 12 o'clock
+  const sweep=([cx,cy],[x,y])=>{const a=Math.atan2(-(y-cy),(x-cx)*sheetAspect)*180/Math.PI;return ((a-90)%360+360)%360;};
+  // Position along the view's outline, counterclockwise from the middle of its top edge: left along
+  // the top, down the left side, along the bottom, up the right side, back along the top. A balloon
+  // counts at the nearest point of the outline, so dimensions stacked outside one edge stay together.
+  const around=([l,t,r,b],[x,y])=>{
+    const A=sheetAspect,W=(r-l)*A,H=b-t,xm=(l+r)/2,X=Math.max(l,Math.min(r,x)),Y=Math.max(t,Math.min(b,y));
+    const d={top:y-t,bottom:b-y,left:(x-l)*A,right:(r-x)*A},edge=Object.keys(d).reduce((m,k)=>d[k]<d[m]?k:m);
+    const depth=Math.abs(d[edge])*1e-3;            // outer balloon of a stack first
+    if(edge==="top")return (X<=xm?(xm-X)*A:1.5*W+2*H+(r-X)*A)-depth;
+    if(edge==="left")return W/2+(Y-t)-depth;
+    if(edge==="bottom")return W/2+H+(X-l)*A-depth;
+    return 1.5*W+H+(b-Y)-depth;
+  };
+  // each balloon belongs to the view it is on, or the nearest one; only views with balloons count
+  const nearest=xy=>areas.reduce((best,a)=>gap(a,xy)<gap(best,xy)?a:best);
+  const owner=new Map(rows.filter(r=>r.xy).map(r=>[r,nearest(r.xy)]));
+  const used=[...new Set(owner.values())];
+  const fromMiddle=a=>Math.hypot((centre(a)[0]-.5)*sheetAspect,centre(a)[1]-.5);
+  const first=used.reduce((m,a)=>fromMiddle(a)<fromMiddle(m)?a:m);
+  const views=[first,...used.filter(a=>a!==first).sort((a,b)=>sweep(centre(first),centre(a))-sweep(centre(first),centre(b)))];
+  return rows.map((r,i)=>({r,i,v:owner.has(r)?views.indexOf(owner.get(r)):views.length}))
+    .sort((a,b)=>a.v-b.v||(a.v<views.length?around(views[a.v],a.r.xy)-around(views[a.v],b.r.xy):0)||a.i-b.i)
+    .map(o=>o.r);
+}
+
 // frameAt (optional): bbox => {box, symbol, name} for the GD&T frame drawn around that text (see
 // gdt-symbols.mjs), so a frame is named by its symbol ("⌖ True position") and ballooned at its start.
 export function generalRows(lines,areas,width,height,boxed,furniture,frameAt){
@@ -337,5 +371,5 @@ export function generalRows(lines,areas,width,height,boxed,furniture,frameAt){
       rows.push({...p,sourceBox:[line.bbox.x0/width,line.bbox.y0/height,line.bbox.x1/width,line.bbox.y1/height],xy,off:!anchor,name:tag?tag[1]+" · "+p.source:p.source,fromPdfText:!!line.fromPdfText});
     }
   }
-  return rows;
+  return orderBalloons(rows,areas,width/height);
 }

@@ -135,3 +135,12 @@ test("surface roughness grades are read; other numbers are not", () => {
   assert.deepEqual(readRoughness("1.6√",{decimalDrawing:false}),{value:1.6,unit:"µm"});
   for(const [t,inch] of [["4",true],[".250",true],["3.2",false],["250",false],["125 ±5",true]])assert.equal(readRoughness(t,{decimalDrawing:inch}),null,t);
 });
+
+// ---- numbering order: view by view, counterclockwise ---------------------------------------
+import {orderBalloons} from "../public/general-plan.mjs";
+test("balloons are numbered view by view from the centre view, counterclockwise from 12 o'clock", () => {
+  const areas=[[.4,.4,.6,.6],[.1,.4,.25,.6],[.75,.4,.9,.6],[.4,.1,.6,.25]];   // centre, left, right, top views
+  const rows=[["C-right",[.62,.5]],["C-top",[.5,.38]],["C-bottom",[.5,.62]],["C-left",[.38,.5]],
+    ["L-top",[.17,.38]],["L-bottom",[.17,.62]],["R-top",[.82,.38]],["T-left",[.38,.17]]].map(([n,xy])=>({n,xy}));
+  assert.deepEqual(orderBalloons(rows,areas,1).map(r=>r.n),["C-top","C-left","C-bottom","C-right","T-left","L-top","L-bottom","R-top"]);
+});
