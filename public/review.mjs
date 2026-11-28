@@ -239,6 +239,15 @@ el("editor").onsubmit=e=>{
 };
 el("delete").onclick=()=>{const r=active();if(!confirm("Delete this balloon and renumber the remaining entries?"))return;
   const i=plan.rows.indexOf(r);plan.deleted.push({i,row:r});plan.rows.splice(i,1);selected=onPage()[0]?.id;changed();redraw();};
+// The Delete key (Backspace on a Mac keyboard) deletes the selected balloon, as the button does,
+// unless the inspector is typing in a field.
+document.addEventListener("keydown",e=>{
+  if(e.key!=="Delete"&&e.key!=="Backspace"||e.ctrlKey||e.metaKey||e.altKey||e.repeat)return;
+  // (the Characteristic list counts as choosing a balloon, not typing)
+  const t=e.target,typing=t.isContentEditable||/^(INPUT|TEXTAREA)$/.test(t.tagName)||t.tagName==="SELECT"&&t.id!=="rows";
+  if(typing||scanning||!active()||el("editor").hidden||el("delete").disabled)return;
+  e.preventDefault();el("delete").click();
+});
 el("undo").onclick=async()=>{const {i,row}=plan.deleted.pop();plan.rows.splice(i,0,row);partition();plan.approved[row.sheet]=false;save();await show(row.sheet,plan.rows.includes(row)?row.id:undefined);};
 el("approve").onclick=()=>{if(confirm("Confirm that all applicable requirements on this sheet have been accounted for?")){plan.approved[page]=true;save();redraw();}};
 // Step-by-step progress while a sheet is read.
