@@ -46,11 +46,11 @@ test("only view dimensions receive balloons on unfamiliar drawings",()=>{
   const line=(text,x,y)=>({text,bbox:{x0:x-5,y0:y-4,x1:x+5,y1:y+4}});
   const rows=generalRows([
     line("J",300,300),line("J CBORE Ø.850 ±.002 X .125 ±.003 DP",800,200),
-    line("95",220,151),line("4.250 ±.005",800,600),line("REV 4",700,850),
+    line("9.5",220,151),line("4.250 ±.005",800,600),line("REV 4",700,850),
   ],[[.15,.15,.55,.55]],1000,1000);
   // Only the dimension on the view is proposed. The requirement list entry ("J CBORE ..."),
   // the dimension outside the views and the revision text are ignored.
-  assert.deepEqual(rows.map(r=>r.source),["95"]);
+  assert.deepEqual(rows.map(r=>r.source),["9.5"]);
   assert.equal(rows[0].off,false);
   assert.ok(rows.every(r=>!/CBORE|4\.250|REV/.test(r.source)));
 });

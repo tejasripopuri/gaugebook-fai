@@ -176,3 +176,23 @@ test("fractional inch sizes are read, with their own or the drawing's fraction t
   const rows=generalRows([L("2⅜ Thick",300,300),L("3/8",420,330),L("10/1",500,360),L("FRACTIONS ±1/64",50,900)],[[.2,.2,.8,.6]],1000,1000);
   assert.deepEqual(rows.map(r=>[r.source,r.bounds]).sort(),[["2⅜ ±1/64 Thick",[2.359375,2.390625]],["3/8 ±1/64",[.359375,.390625]]]);
 });
+
+test("on a scan, a bare whole number needs something that makes it a size", () => {
+  const L=(t,x,y)=>({text:t,bbox:{x0:x,y0:y,x1:x+50,y1:y+14}});
+  const view=[[.1,.1,.9,.9]];
+  // no whole-number tolerance on the sheet: 20, 30, 76 are not proposed; 15", 30° and 1.25 are
+  const rows=generalRows([L("20",200,200),L("30",300,300),L("76",400,400),L("15\"",500,500),L("30°",600,600),L("1.25",650,300)],view,1000,1000).map(r=>r.source);
+  assert.ok(!rows.includes("20")&&!rows.includes("30")&&!rows.includes("76"));
+  assert.ok(rows.includes("1.25")&&rows.some(s=>/^30°/.test(s))&&rows.some(s=>/^15/.test(s)));
+  // with a whole-number tolerance (X ±0.5) bare numbers are sizes again
+  assert.ok(generalRows([L("20",200,200),L("X ±0.5",50,950)],view,1000,1000).some(r=>/^20/.test(r.source)));
+  // text from a CAD PDF is exact: a bare number there is kept
+  assert.ok(generalRows([{...L("20",200,200),fromPdfText:true}],view,1000,1000).some(r=>/^20/.test(r.source)));
+});
+
+test("on a scan, long digit runs and wordy parts-list rows are not dimensions", () => {
+  const L=(t,x,y)=>({text:t,bbox:{x0:x,y0:y,x1:x+50,y1:y+14}}),view=[[.1,.1,.9,.9]];
+  const rows=generalRows([L("8882072774",200,200),L("Cl2\"DIA OS FL HD, GL",300,300),L("SLOT 9.9 ±0.1 WIDE",400,400),L("2X Ø6.6 ±0.1 THRU BASE",500,500)],view,1000,1000).map(r=>r.source);
+  assert.ok(!rows.some(s=>/888|Cl2/.test(s)));
+  assert.ok(rows.some(s=>/SLOT 9\.9/.test(s))&&rows.some(s=>/Ø6\.6/.test(s)));
+});

@@ -11,7 +11,7 @@ function center(line,w,h){
 function label(text){return /^[A-Z]\d?$/.test(text.trim())?text.trim():null;}
 function dimension(text){
   // fractional inch sizes (3/8, 1⅜) are dimensions too, as on older drawings
-  return number.test(text)&&(feature.test(text)||/\d[.,]\d|[.,]\d{2,}|^\s*\d+(?:\s*(?:mm|in))?\s*$/i.test(text)||!!fractionIn(text));
+  return number.test(text)&&(feature.test(text)||/\d[.,]\d|[.,]\d{2,}|^\s*\d+(?:\s*(?:mm|in|["”″]))?\s*$/i.test(text)||!!fractionIn(text));
 }
 // ---- stacked callouts ----------------------------------------------------------------------
 // Older and scanned drawings print a tolerance on the lines under its dimension:
@@ -362,6 +362,14 @@ export function generalRows(lines,areas,width,height,boxed,furniture,frameAt){
     }
     const text=line.text.trim(),point=center(line,width,height);
     if(!text||notRequirement(line)||metadata.test(text)||label(text)||definesGeneralTolerance(text)||/\b(?:ANG(?:ULAR)?|ANGLES?)\s*(?:TOL(?:ERANCES?)?\.?)?\s*[:=]?\s*(?:±|\+\s*\/\s*[-−]|\+(?=\s*\.?\d))/i.test(text))continue;
+    // On a scan, a bare whole number with nothing that makes it a size (no inch mark, degree sign,
+    // fraction, Ø/R, feature word, or a whole-number tolerance on the sheet) is far more often a part
+    // number, a callout circle or misread noise than a dimension.
+    if(!line.fromPdfText&&!general.has(0)&&/^\d{1,4}$/.test(text))continue;
+    // ...nor is a long run of digits (a drawing or part number), or a wordy line with only a digit or
+    // two and no tolerance (a parts-list row or a note misread from a scan)
+    if(!line.fromPdfText&&(/\d{5,}/.test(text.replace(/[.,]\d+/g,""))
+      ||!/[±°]/.test(text)&&text.split(/\s+/).length>=4&&(text.match(/[A-Za-z]/g)||[]).length>3*(text.match(/\d/g)||[]).length))continue;
     const tag=text.match(/^([A-Z]\d?)\s+(?=\d|Ø|⌀|CBORE|SLOT|DIA|POCKET|R\d)/i);
     const isDim=dimension(text.replace(/^\s*\d+\s*[xX×]\s*/, ""));
     if(!isDim&&!annotation.test(text))continue;

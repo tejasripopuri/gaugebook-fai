@@ -116,11 +116,43 @@ export async function openSheets(file){
       return c;
     }};
   }
-  const img=await createImageBitmap(file),scale=Math.min(1,3000/Math.max(img.width,img.height));
+  // Large images are read at up to 3000 px; small ones (an old drawing scanned or photographed at
+  // low resolution) are enlarged towards 4000 px so their small lettering is tall enough to read.
+  const img=await createImageBitmap(file),long=Math.max(img.width,img.height);
+  const scale=long>3000?3000/long:Math.min(2.5,4000/long);
   return {count:1,async render(){
     const c=canvas(Math.max(1,Math.round(img.width*scale)),Math.max(1,Math.round(img.height*scale)));
-    const ctx=c.getContext("2d");ctx.fillStyle="white";ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(img,0,0,c.width,c.height);return c;
+    const ctx=c.getContext("2d");ctx.fillStyle="white";ctx.fillRect(0,0,c.width,c.height);
+    ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality="high";ctx.drawImage(img,0,0,c.width,c.height);
+    flattenPaper(c);
+    return c;
   }};
+}
+
+// Aged or tinted paper (tan, yellowed, blue-grey prints) is evened out to white: each pixel is divided
+// by the local paper shade, so the ink stays dark and the paper reads as plain white. A sheet that is
+// already white is left as it is.
+export function flattenPaper(c){
+  const W=c.width,H=c.height,ctx=c.getContext("2d",{willReadFrequently:true}),img=ctx.getImageData(0,0,W,H),d=img.data;
+  const gray=new Float32Array(W*H);
+  for(let i=0,j=0;i<gray.length;i++,j+=4)gray[i]=.299*d[j]+.587*d[j+1]+.114*d[j+2];
+  const sample=[];for(let i=0;i<gray.length;i+=97)sample.push(gray[i]);sample.sort((a,b)=>a-b);
+  if(sample[Math.floor(sample.length*.6)]>232)return;              // white paper already
+  // the paper shade around each pixel: a bright value of each cell of a coarse grid, interpolated
+  const cell=Math.max(16,Math.round(Math.max(W,H)/120)),gw=Math.ceil(W/cell),gh=Math.ceil(H/cell),paper=new Float32Array(gw*gh);
+  for(let gy=0;gy<gh;gy++)for(let gx=0;gx<gw;gx++){
+    const v=[];for(let y=gy*cell;y<Math.min(H,(gy+1)*cell);y+=3)for(let x=gx*cell;x<Math.min(W,(gx+1)*cell);x+=3)v.push(gray[y*W+x]);
+    v.sort((a,b)=>a-b);paper[gy*gw+gx]=Math.max(40,v[Math.floor(v.length*.8)]);
+  }
+  for(let y=0;y<H;y++){
+    const fy=Math.min(gh-1,Math.max(0,y/cell-.5)),y0=Math.floor(fy),y1=Math.min(gh-1,y0+1),ty=fy-y0;
+    for(let x=0;x<W;x++){
+      const fx=Math.min(gw-1,Math.max(0,x/cell-.5)),x0=Math.floor(fx),x1=Math.min(gw-1,x0+1),tx=fx-x0;
+      const p=(paper[y0*gw+x0]*(1-tx)+paper[y0*gw+x1]*tx)*(1-ty)+(paper[y1*gw+x0]*(1-tx)+paper[y1*gw+x1]*tx)*ty;
+      const v=Math.max(0,Math.min(255,gray[y*W+x]/p*255)),j=(y*W+x)*4;d[j]=d[j+1]=d[j+2]=v;
+    }
+  }
+  ctx.putImageData(img,0,0);
 }
 
 // Read vertically printed dimensions in their natural orientation, then map the boxes back.
