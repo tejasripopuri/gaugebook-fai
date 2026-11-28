@@ -143,11 +143,12 @@ export function datumLetters(lines){
   for(const {text} of lines){const m=text.trim().match(/^[-–—]\s*([A-HJ-LN-Z])\s*[-–—]$/);if(m)found.add(m[1]);}
   return found;
 }
-export function readFrame(text,datums){
+// framed: the text is known to sit in a frame outline (then clean CAD text with no frame signs counts)
+export function readFrame(text,datums,framed=false){
   const t=text.trim();
   if(/[±]|\+\s*\.?\d|\bREF\b|°/.test(t))return null;            // a dimension, not a frame
   const v=t.match(FRAME_VALUE);
-  if(!v||!FRAME_SIGNS.test(t))return null;
+  if(!v||!(framed||FRAME_SIGNS.test(t)))return null;
   const tol=Number(v[1]);
   if(!(tol>0&&tol<=.1))return null;
   const allowed=datums?.size?datums:new Set("ABCDEF");
@@ -163,7 +164,8 @@ export function readFrame(text,datums){
     refs.push(letter+modifier(rest));
   }
   const value=diameter+(v[1].startsWith("0")?v[1].slice(1):v[1])+modifier(after);
-  return {tol,source:"GD&T "+[value,...refs].join(" | ")};
+  const spec=[value,...refs].join(" | ");
+  return {tol,spec,source:"GD&T "+spec};
 }
 
 // ---- surface roughness marks ---------------------------------------------------------------
@@ -213,7 +215,9 @@ export function startOfText(line,width,height,used,furniture,texts=[]){
 }
 // boxed (optional): bbox => true when the text is drawn inside a box (a basic dimension).
 // furniture (optional): the sheet's frame and title/revision blocks (see sheetFurniture).
-export function generalRows(lines,areas,width,height,boxed,furniture){
+// frameAt (optional): bbox => {box, symbol, name} for the GD&T frame drawn around that text (see
+// gdt-symbols.mjs), so a frame is named by its symbol ("⌖ True position") and ballooned at its start.
+export function generalRows(lines,areas,width,height,boxed,furniture,frameAt){
   const rows=[],used=[];
   lines=repairDiameterNines(joinStacks(lines));
   // A bare value next to the same value WITH its tolerance is a second reading of one callout.
@@ -229,16 +233,39 @@ export function generalRows(lines,areas,width,height,boxed,furniture){
     return !lines.some(o=>o!==l&&(sameValue(o)||inStack(o)));
   });
   // GD&T frames: one per place (a scan's text layer and OCR can each read the same frame)
-  const datums=datumLetters(lines),frames=[];
+  const datums=datumLetters(lines),frames=[],seen=new Map();
+  const outline=bbox=>{const k=[bbox.x0,bbox.y0,bbox.x1,bbox.y1].join();if(!seen.has(k))seen.set(k,frameAt?.(bbox)||null);return seen.get(k);};
+  const smallValue=/^[Ø⌀]?\s*0?\.\d{2,4}\b/;
   for(const l of lines){
-    const f=readFrame(l.text,datums);if(!f)continue;
+    const f=readFrame(l.text,datums)||(frameAt&&smallValue.test(l.text.trim())&&outline(l.bbox)?readFrame(l.text,datums,true):null);
+    if(!f)continue;
     // pieces of one frame on one row (OCR often splits it at its cell dividers)
     const h=l.bbox.y1-l.bbox.y0,same=frames.find(o=>Math.abs(o.line.bbox.y0-l.bbox.y0)<h&&o.line.bbox.x0<l.bbox.x1+5*h&&l.bbox.x0<o.line.bbox.x1+5*h);
-    if(!same)frames.push({line:l,...f});
-    else if(f.source.split("|").length>same.source.split("|").length)Object.assign(same,{line:l,...f});
+    if(!same)frames.push({line:l,pieces:[l],...f});
+    else{same.pieces.push(l);if(f.source.split("|").length>same.source.split("|").length)Object.assign(same,{line:l,...f});}
   }
-  const frameLines=new Set(frames.map(f=>f.line));
-  lines=lines.filter(l=>!readFrame(l.text,datums)||frameLines.has(l));
+  // the frame's outline and symbol from the image; pieces that turn out to be one frame become one
+  for(const f of frames){
+    // any piece of the frame will do to find its outline (a narrow piece may not reach the rules)
+    const geo=[f.line,...f.pieces].map(p=>outline(p.bbox)).find(Boolean);
+    if(!geo)continue;
+    f.bbox=geo.box;
+    // all the text inside the outline: on a CAD PDF the datum letters are separate pieces
+    const inside=lines.filter(o=>{const x=(o.bbox.x0+o.bbox.x1)/2,y=(o.bbox.y0+o.bbox.y1)/2;return x>geo.box.x0&&x<geo.box.x1&&y>geo.box.y0&&y<geo.box.y1;})
+      .sort((a,b)=>a.bbox.x0-b.bbox.x0);
+    const whole=readFrame(inside.map(o=>o.text).join(" "),datums,true);
+    if(whole&&whole.tol===f.tol&&whole.spec.split("|").length>f.spec.split("|").length)Object.assign(f,{spec:whole.spec,source:whole.source});
+    f.inside=inside;
+    if(geo.name)f.source=geo.symbol+" "+geo.name+" "+f.spec;
+  }
+  for(let i=frames.length-1;i>=0;i--){
+    const f=frames[i],twin=f.bbox&&frames.find((o,j)=>j<i&&o.bbox&&Math.abs(o.bbox.x0-f.bbox.x0)<3&&Math.abs(o.bbox.y0-f.bbox.y0)<3);
+    if(!twin)continue;
+    if(f.spec.split("|").length>twin.spec.split("|").length)Object.assign(twin,{spec:f.spec,tol:f.tol,source:f.source});
+    frames.splice(i,1);
+  }
+  const frameLines=new Set(frames.map(f=>f.line)),framePieces=new Set(frames.flatMap(f=>(f.inside||[]).filter(o=>o!==f.line)));
+  lines=lines.filter(l=>frameLines.has(l)||!(framePieces.has(l)||readFrame(l.text,datums)||seen.get([l.bbox.x0,l.bbox.y0,l.bbox.x1,l.bbox.y1].join())));
   // The title block found from the sheet's ruled lines is exact; the word-based guess is the fallback.
   const tb=furniture?.blocks?.length?null:titleBlock(lines,height);
   // On a drawing whose dimensions are decimals, a bare whole number (a border zone, a 250 surface
@@ -282,9 +309,10 @@ export function generalRows(lines,areas,width,height,boxed,furniture){
   for(const line of lines){
     const frame=frameOf.get(line);
     if(frame){   // numbered in reading order with the dimensions around it
-      const point=center(line,width,height),box=[line.bbox.x0/width,line.bbox.y0/height,line.bbox.x1/width,line.bbox.y1/height];
+      const at={...line,bbox:frame.bbox||line.bbox},b=at.bbox;   // a GD&T frame's whole outline when found
+      const point=center(at,width,height),box=[b.x0/width,b.y0/height,b.x1/width,b.y1/height];
       if(onFurniture(furniture,point,box)||!anchorFor(areas,...point))continue;
-      const xy=startOfText(line,width,height,used,furniture,texts);used.push(xy);
+      const xy=startOfText(at,width,height,used,furniture,texts);used.push(xy);
       rows.push({source:frame.source,name:frame.source,bounds:[0,frame.tol],count:1,unit:frame.unit,gdt:!frame.roughness,roughness:frame.roughness,sourceBox:box,xy,off:false,fromPdfText:!!line.fromPdfText});
       continue;
     }

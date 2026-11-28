@@ -2,6 +2,7 @@ import {propose,drawingAngleDefault} from "./callouts.mjs";
 import {matchPracticeImage} from "./practice-match.mjs";
 import {practiceLayout} from "./practice-views.mjs";
 import {detectViews,nearView,sheetFurniture,clipViews,onFurniture} from "./drawing-areas.mjs";
+import {frameReader} from "./gdt-symbols.mjs";
 import {drawingFile} from "./uploads.mjs";
 import {openSheets,dimensionLines,verifiedImageLines,boxDetector} from "./image-reader.mjs";
 import {generalRows} from "./general-plan.mjs";
@@ -309,7 +310,7 @@ async function scan(){
       const from=r=>r.sourceBox?[(r.sourceBox[0]+r.sourceBox[2])/2,(r.sourceBox[1]+r.sourceBox[3])/2]:r.xy;
       const stray=r=>r.sheet===page&&!r.manual&&from(r)&&onFurniture(furniture,from(r),r.sourceBox)&&!r.repeats.some((_,i)=>answers[r.id+"-"+i]);
       plan.rows=plan.rows.filter(r=>!stray(r));plan.offView=plan.offView.filter(r=>!stray(r));kept=kept.filter(r=>!stray(r));
-      for(const row of generalRows(lines,areas(),canvas.width,canvas.height,boxDetector(canvas),furniture))insert(row,...row.xy,row.off);
+      for(const row of generalRows(lines,areas(),canvas.width,canvas.height,boxDetector(canvas),furniture,frameReader(canvas)))insert(row,...row.xy,row.off);
       (plan.generalVersion??={})[page]=READER_VERSION;
     }
     sortRows();(plan.dimensionOnly??={})[page]=true;plan.scanned[page]=true;selected=onPage()[0]?.id;changed();
@@ -319,7 +320,7 @@ async function scan(){
 }
 // Version of the drawing-reading rules. A sheet read by an older version is read again when it is
 // opened, as long as nobody has confirmed a balloon or entered a result on it yet.
-const READER_VERSION=10;
+const READER_VERSION=11;
 // A balloon placed by a click on the drawing and never filled in (often a stray click) is not work to keep.
 const empty=r=>r.manual&&!r.source?.trim()&&!r.confirmed&&!r.repeats.some((_,i)=>(state().answers||{})[r.id+"-"+i]);
 const outdated=n=>plan.scanned[n]&&!plan.imageMatches?.[n]&&(plan.generalVersion?.[n]??0)<READER_VERSION;
