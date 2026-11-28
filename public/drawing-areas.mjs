@@ -139,3 +139,46 @@ export function clipViews(areas,furniture){
     .filter(([L,T,R,B])=>R-L>.01&&B-T>.01)
     .filter(a=>!furniture.blocks.some(([L,T,R,B])=>a[0]>=L-.005&&a[1]>=T-.005&&a[2]<=R+.005&&a[3]<=B+.005));
 }
+
+// A labelled view (SECTION A-A, VIEW C, DETAIL B) is one view, even when its outline was detected
+// in pieces (a hatched section, a view whose strokes do not all touch). A view's label sits under it,
+// so every detected piece above a label, and level with it, belongs to that label's view.
+// "SECTION A-A", "VIEW C", "DETAIL B", and named views: "LEFT END VIEW", "FRONT VIEW", "TOP VIEW"
+const VIEW_LABEL=/^(?:(?:SECTION|VIEW|DETAIL)\s*[A-Z](?:\s*[-–]\s*[A-Z])?|(?:[A-Z]+\s+){0,3}VIEW)$/i;
+export function mergeLabelledViews(areas,lines,width,height){
+  const labels=[];
+  for(const l of lines){
+    if(!VIEW_LABEL.test(l.text.trim()))continue;
+    const c=[(l.bbox.x0+l.bbox.x1)/2/width,(l.bbox.y0+l.bbox.y1)/2/height];
+    if(!labels.some(o=>Math.hypot(o[0]-c[0],o[1]-c[1])<.02))labels.push(c);   // one label read twice
+  }
+  if(!labels.length)return areas;
+  const owner=areas.map(([l,t,r,b])=>{
+    let best=-1,gap=.13;
+    labels.forEach(([x,y],i)=>{
+      const below=y>=b-.01,level=x>=l-.05&&x<=r+.05,d=y-b;
+      if(below&&level&&d<gap){gap=d;best=i;}
+    });
+    return best;
+  });
+  // pieces stacked on a labelled piece (the other half of a section, the dimensions above it) join it
+  const overlapX=(a,b)=>Math.min(a[2],b[2])-Math.max(a[0],b[0])>=.5*Math.min(a[2]-a[0],b[2]-b[0]);
+  const gapY=(a,b)=>Math.max(a[1]-b[3],b[1]-a[3],0);
+  for(let changed=true;changed;){
+    changed=false;
+    areas.forEach((a,i)=>{
+      if(owner[i]>=0)return;
+      // ...on the view's side of its label: a piece below the label is another view
+      const j=areas.findIndex((b,k)=>owner[k]>=0&&a[3]<=labels[owner[k]][1]+.01&&overlapX(a,b)&&gapY(a,b)<=.13);
+      if(j>=0){owner[i]=owner[j];changed=true;}
+    });
+  }
+  const merged=[],byLabel=new Map();
+  areas.forEach((a,i)=>{
+    if(owner[i]<0){merged.push(a);return;}
+    const m=byLabel.get(owner[i]);
+    if(!m){const box=[...a];byLabel.set(owner[i],box);merged.push(box);}
+    else{m[0]=Math.min(m[0],a[0]);m[1]=Math.min(m[1],a[1]);m[2]=Math.max(m[2],a[2]);m[3]=Math.max(m[3],a[3]);}
+  });
+  return merged;
+}
