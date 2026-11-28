@@ -118,10 +118,13 @@ import {readFrame,datumLetters} from "../public/general-plan.mjs";
 test("a scanned GD&T frame gives its tolerance, Ⓜ modifiers and datums", () => {
   const datums=datumLetters([{text:"-A-"},{text:"-B-"},{text:"A"}]);
   assert.deepEqual([...datums].sort(),["A","B"]);
-  const read=t=>readFrame(t,datums)?.source;
-  assert.equal(read("e[g_.005 @[B @JA"),"GD&T Ø.005 Ⓜ | B Ⓜ | A");
-  assert.equal(read("6] .005 MAM"),"GD&T .005 Ⓜ | A Ⓜ");
-  assert.equal(read(".005@IA®I"),"GD&T .005 Ⓜ | A Ⓜ");
+  const read=t=>readFrame(t,datums)?.spec;
+  assert.equal(read("e[g_.005 @[B @JA"),"Ø.005 Ⓜ | B Ⓜ | A");
+  assert.equal(read("6] .005 MAM"),".005 Ⓜ | A Ⓜ");
+  assert.equal(read(".005@IA®I"),".005 Ⓜ | A Ⓜ");
+  // the requirement itself shows just the tolerance zone
+  assert.equal(readFrame("6] .005 MAM",datums).source,"GD&T .005");
+  assert.equal(readFrame("e[g_.005 @[B @JA",datums).source,"GD&T Ø.005");
   assert.equal(readFrame("6] .005 MAM",datums).tol,.005);
   for(const t of [".500 ±.010",".005","1.738","250",".030 R"])assert.equal(readFrame(t,datums),null,t);
 });

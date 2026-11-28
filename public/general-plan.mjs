@@ -163,9 +163,10 @@ export function readFrame(text,datums,framed=false){
     if(!allowed.has(letter)||refs.some(r=>r[0]===letter))continue;
     refs.push(letter+modifier(rest));
   }
-  const value=diameter+(v[1].startsWith("0")?v[1].slice(1):v[1])+modifier(after);
-  const spec=[value,...refs].join(" | ");
-  return {tol,spec,source:"GD&T "+spec};
+  // the requirement shows the tolerance zone only ("Ø.005"); the full frame read is kept in spec
+  const zone=diameter+(v[1].startsWith("0")?v[1].slice(1):v[1]);
+  const spec=[zone+modifier(after),...refs].join(" | ");
+  return {tol,spec,zone,source:"GD&T "+zone};
 }
 
 // ---- surface roughness marks ---------------------------------------------------------------
@@ -254,9 +255,9 @@ export function generalRows(lines,areas,width,height,boxed,furniture,frameAt){
     const inside=lines.filter(o=>{const x=(o.bbox.x0+o.bbox.x1)/2,y=(o.bbox.y0+o.bbox.y1)/2;return x>geo.box.x0&&x<geo.box.x1&&y>geo.box.y0&&y<geo.box.y1;})
       .sort((a,b)=>a.bbox.x0-b.bbox.x0);
     const whole=readFrame(inside.map(o=>o.text).join(" "),datums,true);
-    if(whole&&whole.tol===f.tol&&whole.spec.split("|").length>f.spec.split("|").length)Object.assign(f,{spec:whole.spec,source:whole.source});
+    if(whole&&whole.tol===f.tol&&whole.spec.split("|").length>f.spec.split("|").length)Object.assign(f,{spec:whole.spec,zone:whole.zone,source:whole.source});
     f.inside=inside;
-    if(geo.name)f.source=geo.symbol+" "+geo.name+" "+f.spec;
+    if(geo.name)f.source=geo.symbol+" "+geo.name+" "+f.zone;
   }
   for(let i=frames.length-1;i>=0;i--){
     const f=frames[i],twin=f.bbox&&frames.find((o,j)=>j<i&&o.bbox&&Math.abs(o.bbox.x0-f.bbox.x0)<3&&Math.abs(o.bbox.y0-f.bbox.y0)<3);
