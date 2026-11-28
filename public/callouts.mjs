@@ -21,6 +21,37 @@ export function drawingAngleDefault(lines){
 }
 
 // OCR proposals are editable. Only explicit bilateral and unilateral tolerances get limits.
+// ---- fractional inch dimensions (older drawings): 3/8, 1 3/8, 1-3/8, 1⅜, 3'-6⅜" ---------------
+// Only inch fractions (halves to 64ths) count, so dates and scales such as 10/1 are not taken.
+const UNICODE_FRACTIONS={"¼":[1,4],"½":[1,2],"¾":[3,4],"⅛":[1,8],"⅜":[3,8],"⅝":[5,8],"⅞":[7,8]};
+const FRACTION=/(?:(\d+)\s*['’′]\s*-?\s*)?(?:(\d+)(?:\s*-\s*|\s+|(?=[¼½¾⅛⅜⅝⅞])))?(?:(\d+)\s*\/\s*(2|4|8|16|32|64)(?!\d)|([¼½¾⅛⅜⅝⅞]))\s*["”″]?/;
+export function fractionIn(text){
+  const m=String(text).match(FRACTION);
+  if(!m)return null;
+  const [n,d]=m[3]?[Number(m[3]),Number(m[4])]:UNICODE_FRACTIONS[m[5]];
+  if(!(n>0&&n<d))return null;                     // 13/8 is not written as a fraction of an inch
+  return {value:(Number(m[1])||0)*12+(Number(m[2])||0)+n/d,index:m.index,text:m[0]};
+}
+// A tolerance after a fractional size: ±1/64, ±.015, +1/32 -0
+function fractionTolerance(rest){
+  const sym=rest.match(/^\s*(?:±|\+\s*\/\s*[-−])\s*/);
+  if(!sym)return null;
+  const after=rest.slice(sym[0].length),f=fractionIn(after);
+  if(f&&f.index===0)return f.value;
+  const d=after.match(/^(\d*\.\d+|\d+(?:\.\d+)?)/);
+  return d?Number(d[1]):null;
+}
+// "FRACTIONS ±1/64", "FRACTIONAL DIMENSIONS ±1/32", "±1/64 ON FRACTIONS" in the title block or notes
+export function drawingFractionDefault(lines){
+  for(const {text} of lines){
+    const m=text.match(/FRACTION(?:S|AL)?(?:\s+DIM(?:ENSION)?S?)?\s*[:=]?\s*±\s*([^\s]+)/i)||text.match(/±\s*(\d+\s*\/\s*\d+)\s*(?:ON\s+)?FRACTION/i);
+    if(!m)continue;
+    const f=fractionIn(m[1]),tol=f?f.value:Number(m[1]);
+    if(tol>0&&tol<.25)return {tol,label:"fractions ±"+m[1].replace(/\s+/g,"")};
+  }
+  return null;
+}
+
 export function propose(text, angular=null){
   const clean=text.trim().replace(/\s+/g," ");
   if(!clean)return [];
@@ -48,6 +79,12 @@ export function propose(text, angular=null){
         return {source:source.trim(),bounds:[nominal-delta,nominal+delta].map(x=>Number(x.toFixed(10))),count,unit:"°"};
       }
       return {source:source.trim(),bounds:null,count,unit:"°"};
+    }
+    const fraction=fractionIn(source);
+    if(fraction){
+      const delta=fractionTolerance(source.slice(fraction.index+fraction.text.length));
+      const bounds=delta!=null?[fraction.value-delta,fraction.value+delta].map(x=>Number(x.toFixed(6))):null;
+      return {source:source.trim(),bounds,count,fraction:fraction.value};
     }
     let bounds=null;
     const u=source.match(unilateral),t=source.match(tol);

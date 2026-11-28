@@ -163,3 +163,16 @@ test("a section made of separate hatched halves, with dimensions above it, is on
   assert.equal(merged.length,3);
   assert.deepEqual(merged[1],[.35,.12,.52,.55]);
 });
+
+// ---- fractional inch dimensions (older drawings) -------------------------------------------
+import {fractionIn,drawingFractionDefault} from "../public/callouts.mjs";
+test("fractional inch sizes are read, with their own or the drawing's fraction tolerance", () => {
+  for(const [t,v] of [["3/8",.375],["1 3/8",1.375],["1-3/8",1.375],["1⅜",1.375],["19/32 Dia",.59375],["3’-6⅜\"",42.375]])assert.equal(fractionIn(t)?.value,v,t);
+  for(const t of ["10/1","12/11/21","13/8","12 Thds",".500"])assert.equal(fractionIn(t),null,t);
+  assert.deepEqual(propose("1 3/8 ±1/64")[0].bounds,[1.359375,1.390625]);
+  assert.deepEqual(propose("1/2 ±.005")[0].bounds,[.495,.505]);
+  assert.equal(drawingFractionDefault([{text:"TOLERANCES: FRACTIONS ±1/64"}]).tol,1/64);
+  const L=(t,x,y)=>({text:t,bbox:{x0:x,y0:y,x1:x+60,y1:y+14}});
+  const rows=generalRows([L("2⅜ Thick",300,300),L("3/8",420,330),L("10/1",500,360),L("FRACTIONS ±1/64",50,900)],[[.2,.2,.8,.6]],1000,1000);
+  assert.deepEqual(rows.map(r=>[r.source,r.bounds]).sort(),[["2⅜ ±1/64 Thick",[2.359375,2.390625]],["3/8 ±1/64",[.359375,.390625]]]);
+});

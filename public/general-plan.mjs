@@ -1,4 +1,4 @@
-import {propose,drawingAngleDefault,drawingLinearDefaults,definesGeneralTolerance,withGeneralTolerance,dimensionKind,basicValuesFromNotes} from "./callouts.mjs";
+import {propose,drawingAngleDefault,drawingLinearDefaults,definesGeneralTolerance,withGeneralTolerance,dimensionKind,basicValuesFromNotes,fractionIn,drawingFractionDefault} from "./callouts.mjs";
 import {anchorFor,inside,onFurniture} from "./drawing-areas.mjs";
 
 const number=/(?:\d+[.,]?\d*|[.,]\d+)/;
@@ -10,7 +10,8 @@ function center(line,w,h){
 }
 function label(text){return /^[A-Z]\d?$/.test(text.trim())?text.trim():null;}
 function dimension(text){
-  return number.test(text)&&(feature.test(text)||/\d[.,]\d|[.,]\d{2,}|^\s*\d+(?:\s*(?:mm|in))?\s*$/i.test(text));
+  // fractional inch sizes (3/8, 1⅜) are dimensions too, as on older drawings
+  return number.test(text)&&(feature.test(text)||/\d[.,]\d|[.,]\d{2,}|^\s*\d+(?:\s*(?:mm|in))?\s*$/i.test(text)||!!fractionIn(text));
 }
 // ---- stacked callouts ----------------------------------------------------------------------
 // Older and scanned drawings print a tolerance on the lines under its dimension:
@@ -324,8 +325,16 @@ export function generalRows(lines,areas,width,height,boxed,furniture,frameAt){
   for(const [decimals,rule] of generalToleranceTable(lines,width,height))if(!general.has(decimals))general.set(decimals,rule);
   const basicValues=basicValuesFromNotes(lines);
   // Basic and reference dimensions keep just the dimension; plain ones take the title-block tolerance.
+  const fractionDefault=drawingFractionDefault(lines);
   const classify=(p,line)=>{
     if(p.bounds)return p;
+    // a fractional size with no tolerance of its own takes the drawing's fraction tolerance, if stated
+    if(p.fraction!=null&&fractionDefault&&!dimensionKind(p.source,{basicValues,boxed:()=>!!boxed?.(line.bbox)})){
+      const d=fractionDefault.tol;
+      const f=fractionIn(p.source),at=f.index+f.text.trimEnd().length,tolText=" ±"+fractionDefault.label.replace(/^fractions ±/,"");
+      return {...p,source:(p.source.slice(0,at)+tolText+p.source.slice(at)).replace(/\s+/g," ").trim(),generalTolerance:fractionDefault.label,
+        bounds:[p.fraction-d,p.fraction+d].map(x=>Number(x.toFixed(6)))};
+    }
     const kind=dimensionKind(p.source,{basicValues,boxed:()=>!!boxed?.(line.bbox)});
     return kind?{...p,basic:true,basicReason:kind}:withGeneralTolerance(p,general);
   };
