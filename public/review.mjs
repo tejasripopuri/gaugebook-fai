@@ -1,7 +1,7 @@
 import {propose,drawingAngleDefault} from "./callouts.mjs";
 import {matchPracticeImage} from "./practice-match.mjs";
 import {practiceLayout} from "./practice-views.mjs";
-import {detectViews,nearView,sheetFurniture,clipViews,onFurniture} from "./drawing-areas.mjs";
+import {detectViews,nearView,sheetFurniture,clipViews,onFurniture,mergeLabelledViews} from "./drawing-areas.mjs";
 import {frameReader} from "./gdt-symbols.mjs";
 import {drawingFile} from "./uploads.mjs";
 import {openSheets,dimensionLines,verifiedImageLines,boxDetector} from "./image-reader.mjs";
@@ -311,7 +311,7 @@ async function scan(){
       const lines=verifiedImageLines(ocr,embedded);
       progress(.92,"Finding drawing views");await new Promise(requestAnimationFrame);
       const furniture=sheetFurniture(canvas);
-      plan.areas[page]=clipViews(detectViews(canvas,lines,furniture),furniture);
+      plan.areas[page]=mergeLabelledViews(clipViews(detectViews(canvas,lines,furniture),furniture),lines,canvas.width,canvas.height);
       partition();
       progress(.97,"Numbering balloons");await new Promise(requestAnimationFrame);
       // Balloons kept from an earlier reading that sit in the border or title block, with no results, go.
@@ -329,7 +329,7 @@ async function scan(){
 }
 // Version of the drawing-reading rules. A sheet read by an older version is read again when it is
 // opened, as long as nobody has confirmed a balloon or entered a result on it yet.
-const READER_VERSION=13;
+const READER_VERSION=14;
 // A balloon placed by a click on the drawing and never filled in (often a stray click) is not work to keep.
 const empty=r=>r.manual&&!r.source?.trim()&&!r.confirmed&&!r.repeats.some((_,i)=>(state().answers||{})[r.id+"-"+i]);
 const outdated=n=>plan.scanned[n]&&!plan.imageMatches?.[n]&&(plan.generalVersion?.[n]??0)<READER_VERSION;

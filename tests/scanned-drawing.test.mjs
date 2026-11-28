@@ -144,3 +144,22 @@ test("balloons are numbered view by view from the centre view, counterclockwise 
     ["L-top",[.17,.38]],["L-bottom",[.17,.62]],["R-top",[.82,.38]],["T-left",[.38,.17]]].map(([n,xy])=>({n,xy}));
   assert.deepEqual(orderBalloons(rows,areas,1).map(r=>r.n),["C-top","C-left","C-bottom","C-right","T-left","L-top","L-bottom","R-top"]);
 });
+
+// ---- a labelled view detected in pieces is one view ----------------------------------------
+import {mergeLabelledViews} from "../public/drawing-areas.mjs";
+test("pieces of a labelled section or view are joined; other views stay apart", () => {
+  const W=1000,H=1000,label=(t,x,y)=>({text:t,bbox:{x0:x-30,y0:y-5,x1:x+30,y1:y+5}});
+  const lines=[label("SECTION A-A",475,700),label("view C",535,930),label("VIEW D",775,338)];
+  const areas=[[.274,.203,.71,.663],[.704,.232,.815,.321],[.731,.422,.842,.574],[.41,.772,.533,.846],[.542,.808,.589,.846]];
+  assert.deepEqual(mergeLabelledViews(areas,lines,W,H),[[.274,.203,.71,.663],[.704,.232,.815,.321],[.731,.422,.842,.574],[.41,.772,.589,.846]]);
+});
+
+test("a section made of separate hatched halves, with dimensions above it, is one view", () => {
+  // TR-101 / TR-105 layout: LEFT END VIEW | SECTION A-A (two halves + dimensions above) | RIGHT END VIEW
+  const W=1000,H=1000,label=(t,x,y)=>({text:t,bbox:{x0:x-40,y0:y-5,x1:x+40,y1:y+5}});
+  const lines=[label("LEFT END VIEW",160,610),label("SECTION A-A",440,660),label("RIGHT END VIEW",770,610)];
+  const left=[.04,.24,.28,.57],right=[.65,.24,.89,.57],top=[.35,.15,.51,.33],bottom=[.35,.45,.51,.55],dims=[.35,.12,.52,.2];
+  const merged=mergeLabelledViews([left,top,bottom,dims,right],lines,W,H);
+  assert.equal(merged.length,3);
+  assert.deepEqual(merged[1],[.35,.12,.52,.55]);
+});
